@@ -4,20 +4,19 @@ A modern Roblox username availability checker with a custom dark interface, real
 
 ## Features
 
-- **Username Checker:** Checks whether randomly generated usernames are available on Roblox.
-- **Real-Time Results:** Displays available usernames directly in the dashboard.
-- **Dashboard:** Custom dark interface with red accents and live statistics.
+- **Random Mode:** Generates usernames from 3 to 20 characters, using letters, numbers, letters + numbers, or any of those with an underscore (following Roblox's username rules).
+- **TXT Mode:** Checks a list of usernames from a `.txt` file, one per line, with a progress bar.
+- **Live Feed:** Shows every check as it happens (available, taken, censored, rate limits, errors).
+- **Dashboard:** Dark interface with red accents, live statistics, and a username preview.
 - **Pause and Resume:** Control the search whenever you want.
-- **Copy Results:** Copy selected usernames or all available usernames.
+- **Copy Results:** Copy a selected username (or double-click it) or all available usernames.
 - **Save Results:** Automatically saves available usernames to `validos.txt`.
-- **Clear Results:** Clear the results displayed in the application.
 
 ## Built With
 
 - Python
 - CustomTkinter
 - Requests
-- Pillow
 
 ## Installation
 
