@@ -11,7 +11,6 @@ import threading
 import subprocess
 import shutil
 import webbrowser
-import base64
 from xml.sax.saxutils import escape as xml_escape
 from datetime import datetime, timezone
 import tkinter as tk
@@ -56,7 +55,7 @@ def font(size, weight="normal"):
 # ================= APP =================
 
 APP_NAME = "Roblox Sniper 45s"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 APP_ID = "45s.UsernameSniper"
 
 # Repositório usado para procurar novas versões (Releases do GitHub)
@@ -329,9 +328,9 @@ def make_word_generator(lang, low, high, variation):
 
 # ================= NOTIFICAÇÃO DO WINDOWS =================
 
-# Usa o PowerShell para mostrar a notificação (toast) sem dependências extras.
+# Mostra a notificação (toast) direto pela API do Windows (pacotes winrt).
 # Se o registro abaixo funcionar, a notificação aparece como "Roblox Sniper 45s";
-# senão, aparece como "Windows PowerShell".
+# senão, aparece como "Windows PowerShell" (só o nome; o PowerShell não é aberto).
 POWERSHELL_APP_ID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
 toast_app_id = POWERSHELL_APP_ID
 
@@ -380,28 +379,20 @@ def show_windows_notification(title, message):
         "</binding></visual><audio silent='true'/></toast>"
     )
 
-    script = (
-        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
-        "ContentType = WindowsRuntime] | Out-Null\n"
-        "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, "
-        "ContentType = WindowsRuntime] | Out-Null\n"
-        "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument\n"
-        f"$xml.LoadXml(\"{toast_xml}\")\n"
-        "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)\n"
-        "[Windows.UI.Notifications.ToastNotificationManager]::"
-        f"CreateToastNotifier('{toast_app_id}').Show($toast)\n"
-    )
-
-    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
-
     try:
-        subprocess.Popen(
-            ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL
+        from winrt.windows.data.xml.dom import XmlDocument
+        from winrt.windows.ui.notifications import (
+            ToastNotification,
+            ToastNotificationManager,
         )
-    except OSError:
+
+        document = XmlDocument()
+        document.load_xml(toast_xml)
+        notifier = ToastNotificationManager.create_toast_notifier(toast_app_id)
+        notifier.show(ToastNotification(document))
+
+    except Exception:
+        # Sem os pacotes winrt (ou Windows sem suporte): segue sem notificação
         pass
 
 
