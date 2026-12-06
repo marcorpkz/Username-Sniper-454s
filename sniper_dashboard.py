@@ -9,6 +9,8 @@ import string
 import locale
 import threading
 import subprocess
+import base64
+from xml.sax.saxutils import escape as xml_escape
 from datetime import datetime, timezone
 import tkinter as tk
 from tkinter import filedialog, messagebox
@@ -59,6 +61,10 @@ else:
 VALID_FILE = os.path.join(BASE_DIR, "validos.txt")
 CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
 
+# Arquivos que vão junto com o app (no .exe ficam em sys._MEIPASS)
+RESOURCE_DIR = getattr(sys, "_MEIPASS", BASE_DIR)
+WORDS_DIR = os.path.join(RESOURCE_DIR, "words")
+
 
 # ================= REGRAS E GERADORES =================
 
@@ -82,7 +88,7 @@ CHARSET_CHIPS = {
 }
 DEFAULT_CHARSET = "letters_numbers"
 
-SOURCES = ("random", "pattern", "txt")
+SOURCES = ("random", "pattern", "words", "txt")
 
 DEFAULT_LENGTH = 4
 MIN_LENGTH = 3
@@ -109,6 +115,20 @@ PATTERN_TOKENS = {
     "V": VOWELS,
 }
 PATTERN_EXAMPLES = ("CVCV", "CVCVC", "CVCV##", "x?x?")
+
+# Modo palavras
+WORD_LANGS = ("en", "pt", "both")
+WORD_VARIATIONS = ("plain", "num1", "num2", "us_num", "combo", "combo_us")
+WORD_VARIATION_CHIPS = {
+    "plain": "abc",
+    "num1": "abc1",
+    "num2": "abc12",
+    "us_num": "abc_1",
+    "combo": "abcxyz",
+    "combo_us": "abc_xyz",
+}
+# Quantos caracteres cada variação soma à palavra (sem contar combinações)
+WORD_SUFFIX_LENGTH = {"plain": 0, "num1": 1, "num2": 2, "us_num": 2}
 
 USERNAME_PATTERN = re.compile(r"[A-Za-z0-9_]{3,20}")
 WEBHOOK_PATTERN = re.compile(
@@ -196,6 +216,145 @@ def generate_from_pattern(pattern):
     )
 
 
+_word_cache = {}
+
+
+def load_word_buckets(lang):
+    """Palavras agrupadas por tamanho: {tamanho: [palavras]} (carrega uma vez)."""
+
+    if lang in _word_cache:
+        return _word_cache[lang]
+
+    if lang == "both":
+        buckets = {}
+        for part in ("en", "pt"):
+            for length, words in load_word_buckets(part).items():
+                buckets.setdefault(length, []).extend(words)
+        for length in buckets:
+            buckets[length] = sorted(set(buckets[length]))
+    else:
+        buckets = {}
+        path = os.path.join(WORDS_DIR, f"{lang}.txt")
+        with open(path, "r", encoding="utf-8") as file:
+            for line in file:
+                word = line.strip().lower()
+                if word.isascii() and word.isalpha() and MIN_LENGTH <= len(word) <= MAX_LENGTH:
+                    buckets.setdefault(len(word), []).append(word)
+
+    _word_cache[lang] = buckets
+    return buckets
+
+
+def _bucket_range(buckets, low, high):
+    """Listas de palavras com tamanho entre low e high (inclusive)."""
+    return [
+        buckets[length] for length in range(max(low, MIN_LENGTH), high + 1)
+        if buckets.get(length)
+    ]
+
+
+def _pick(lists):
+    """Escolhe uma palavra aleatória, com chance igual para cada palavra."""
+    chosen = random.choices(lists, weights=[len(words) for words in lists])[0]
+    return random.choice(chosen)
+
+
+def make_word_generator(lang, low, high, variation):
+    """Retorna (gerador, quantidade de nomes possíveis) ou (None, 0) se nada servir."""
+
+    buckets = load_word_buckets(lang)
+
+    if variation in WORD_SUFFIX_LENGTH:
+        extra = WORD_SUFFIX_LENGTH[variation]
+        lists = _bucket_range(buckets, low - extra, high - extra)
+        if not lists:
+            return None, 0
+
+        word_count = sum(len(words) for words in lists)
+
+        if variation == "plain":
+            return (lambda: _pick(lists)), word_count
+        if variation == "num1":
+            return (lambda: _pick(lists) + random.choice(string.digits)), word_count * 10
+        if variation == "num2":
+            return (lambda: _pick(lists) + f"{random.randint(0, 99):02d}"), word_count * 100
+        return (lambda: _pick(lists) + "_" + random.choice(string.digits)), word_count * 10
+
+    # Duas palavras juntas (com ou sem "_") cabendo no tamanho escolhido
+    separator = "_" if variation == "combo_us" else ""
+    sep_length = len(separator)
+
+    first_options = []
+    total_names = 0
+    for first_length in range(MIN_LENGTH, high - sep_length - MIN_LENGTH + 1):
+        firsts = buckets.get(first_length)
+        if not firsts:
+            continue
+        seconds = _bucket_range(
+            buckets,
+            low - first_length - sep_length,
+            high - first_length - sep_length
+        )
+        if not seconds:
+            continue
+        pair_count = len(firsts) * sum(len(words) for words in seconds)
+        first_options.append((firsts, seconds, pair_count))
+        total_names += pair_count
+
+    if not first_options:
+        return None, 0
+
+    weights = [option[2] for option in first_options]
+
+    def combo():
+        firsts, seconds, _ = random.choices(first_options, weights=weights)[0]
+        return random.choice(firsts) + separator + _pick(seconds)
+
+    return combo, total_names
+
+
+# ================= NOTIFICAÇÃO DO WINDOWS =================
+
+# Usa o PowerShell para mostrar a notificação (toast) sem dependências extras
+TOAST_APP_ID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
+
+
+def show_windows_notification(title, message):
+
+    if sys.platform != "win32":
+        return
+
+    toast_xml = (
+        "<toast><visual><binding template='ToastGeneric'>"
+        f"<text>{xml_escape(title)}</text><text>{xml_escape(message)}</text>"
+        "</binding></visual><audio silent='true'/></toast>"
+    )
+
+    script = (
+        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
+        "ContentType = WindowsRuntime] | Out-Null\n"
+        "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, "
+        "ContentType = WindowsRuntime] | Out-Null\n"
+        "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument\n"
+        f"$xml.LoadXml(\"{toast_xml}\")\n"
+        "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)\n"
+        "[Windows.UI.Notifications.ToastNotificationManager]::"
+        f"CreateToastNotifier('{TOAST_APP_ID}').Show($toast)\n"
+    )
+
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+
+    try:
+        subprocess.Popen(
+            ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+    except OSError:
+        pass
+
+
 # ================= TEXTOS (EN / PT) =================
 
 STRINGS = {
@@ -209,7 +368,28 @@ STRINGS = {
         "source": "SOURCE",
         "src_random": "RANDOM",
         "src_pattern": "PATTERN",
+        "src_words": "WORDS",
         "src_txt": "TXT LIST",
+
+        "word_lang": "WORD LIST",
+        "wl_en": "English",
+        "wl_pt": "Português",
+        "wl_both": "Both",
+        "word_length": "LENGTH",
+        "word_length_value": "{lo}–{hi} chars",
+        "min": "MIN",
+        "max": "MAX",
+        "variation": "VARIATION",
+        "wv_plain": "Just the word",
+        "wv_num1": "Word + 1 number",
+        "wv_num2": "Word + 2 numbers",
+        "wv_us_num": "Word + _ + number",
+        "wv_combo": "Two words together",
+        "wv_combo_us": "Two words with _",
+        "words_none": "No words fit this length",
+        "words_missing": "Word list not found (words/{lang}.txt)",
+        "prog_words": "Words  ·  {lang}  ·  {lo}–{hi} chars  ·  {var}  ·  {n} possible",
+        "fix_words": "No words fit these settings",
 
         "length": "LENGTH",
         "chars_n": "{n} chars",
@@ -350,6 +530,9 @@ STRINGS = {
         "delay_value": "{s} s",
         "delay_hint": "Lower is faster, but hits Roblox's rate limit more often.",
         "sound": "Play a sound when a name is found",
+        "notify": "Windows notification when a name is found",
+        "toast_title": "Username available!",
+        "toast_body": "{u} is available on Roblox",
         "discord": "DISCORD WEBHOOK",
         "webhook_hint": "Get a message in your server whenever a name is found. Leave empty to turn it off.",
         "send_test": "SEND TEST",
@@ -377,7 +560,28 @@ STRINGS = {
         "source": "ORIGEM",
         "src_random": "ALEATÓRIO",
         "src_pattern": "PADRÃO",
+        "src_words": "PALAVRAS",
         "src_txt": "LISTA TXT",
+
+        "word_lang": "LISTA DE PALAVRAS",
+        "wl_en": "English",
+        "wl_pt": "Português",
+        "wl_both": "As duas",
+        "word_length": "TAMANHO",
+        "word_length_value": "{lo}–{hi} caracteres",
+        "min": "MÍN",
+        "max": "MÁX",
+        "variation": "VARIAÇÃO",
+        "wv_plain": "Só a palavra",
+        "wv_num1": "Palavra + 1 número",
+        "wv_num2": "Palavra + 2 números",
+        "wv_us_num": "Palavra + _ + número",
+        "wv_combo": "Duas palavras juntas",
+        "wv_combo_us": "Duas palavras com _",
+        "words_none": "Nenhuma palavra cabe nesse tamanho",
+        "words_missing": "Lista de palavras não encontrada (words/{lang}.txt)",
+        "prog_words": "Palavras  ·  {lang}  ·  {lo}–{hi} caracteres  ·  {var}  ·  {n} possíveis",
+        "fix_words": "Nenhuma palavra serve com essas configurações",
 
         "length": "TAMANHO",
         "chars_n": "{n} caracteres",
@@ -518,6 +722,9 @@ STRINGS = {
         "delay_value": "{s} s",
         "delay_hint": "Menor é mais rápido, mas bate no limite do Roblox com mais frequência.",
         "sound": "Tocar um som quando achar um nome",
+        "notify": "Notificação do Windows quando achar um nome",
+        "toast_title": "Username disponível!",
+        "toast_body": "{u} está disponível no Roblox",
         "discord": "WEBHOOK DO DISCORD",
         "webhook_hint": "Receba uma mensagem no seu servidor sempre que achar um nome. Deixe vazio para desligar.",
         "send_test": "ENVIAR TESTE",
@@ -560,6 +767,11 @@ DEFAULT_CONFIG = {
     "charset": DEFAULT_CHARSET,
     "pronounceable": False,
     "pattern": "CVCV",
+    "notify": True,
+    "word_lang": "both",
+    "word_min": 4,
+    "word_max": 8,
+    "word_variation": "plain",
 }
 
 
@@ -595,6 +807,12 @@ def load_config():
     loaded["delay"] = min(max(loaded["delay"], MIN_DELAY), MAX_DELAY)
     loaded["length"] = min(max(loaded["length"], MIN_LENGTH), MAX_LENGTH)
     loaded["pattern"] = loaded["pattern"][:MAX_LENGTH]
+    if loaded["word_lang"] not in WORD_LANGS:
+        loaded["word_lang"] = "both"
+    if loaded["word_variation"] not in WORD_VARIATIONS:
+        loaded["word_variation"] = "plain"
+    loaded["word_min"] = min(max(loaded["word_min"], MIN_LENGTH), MAX_LENGTH)
+    loaded["word_max"] = min(max(loaded["word_max"], loaded["word_min"]), MAX_LENGTH)
 
     return loaded
 
@@ -956,7 +1174,7 @@ source_switch = ctk.CTkSegmentedButton(
     height=40,
     corner_radius=10,
     border_width=3,
-    font=font(12, "bold"),
+    font=font(11, "bold"),
     fg_color=FIELD,
     selected_color=RED_DARK,
     selected_hover_color=RED,
@@ -1147,6 +1365,102 @@ for index, example in enumerate(PATTERN_EXAMPLES):
     example_chips.append(example_chip)
 
 pattern_preview = make_preview(pattern_panel)
+
+
+# ---- Painel do modo palavras ----
+
+words_panel = ctk.CTkFrame(source_body, fg_color="transparent")
+
+small_label(words_panel, tr("word_lang")).pack(anchor="w")
+
+word_lang_var = tk.StringVar(value=config["word_lang"])
+
+word_lang_row = ctk.CTkFrame(words_panel, fg_color="transparent")
+word_lang_row.pack(fill="x", pady=(8, 0))
+word_lang_row.grid_columnconfigure((0, 1, 2), weight=1, uniform="wordlang")
+
+word_lang_chips = {}
+for index, lang in enumerate(WORD_LANGS):
+    lang_chip = chip_button(
+        word_lang_row, tr(f"wl_{lang}"), lambda l=lang: select_word_lang(l), height=34
+    )
+    lang_chip.grid(row=0, column=index, sticky="ew", padx=(0 if index == 0 else 6, 0))
+    word_lang_chips[lang] = lang_chip
+
+word_length_header = ctk.CTkFrame(words_panel, fg_color="transparent")
+word_length_header.pack(fill="x", pady=(18, 0))
+
+small_label(word_length_header, tr("word_length")).pack(side="left")
+
+word_length_label = ctk.CTkLabel(
+    word_length_header, text="", text_color=RED, font=font(12, "bold"), height=18
+)
+word_length_label.pack(side="right")
+
+
+def make_range_slider(label_key, value, command):
+
+    row = ctk.CTkFrame(words_panel, fg_color="transparent")
+    row.pack(fill="x", pady=(8, 0))
+
+    ctk.CTkLabel(
+        row, text=tr(label_key), text_color=DIM, font=font(10, "bold"),
+        width=34, height=16, anchor="w"
+    ).pack(side="left")
+
+    slider = ctk.CTkSlider(
+        row,
+        from_=MIN_LENGTH,
+        to=MAX_LENGTH,
+        number_of_steps=MAX_LENGTH - MIN_LENGTH,
+        command=command,
+        height=16,
+        button_color=RED,
+        button_hover_color=RED_HOVER,
+        progress_color=RED_DARK,
+        fg_color=FIELD
+    )
+    slider.set(value)
+    slider.pack(side="left", fill="x", expand=True)
+
+    return slider
+
+
+word_min_slider = make_range_slider(
+    "min", config["word_min"], lambda value: on_word_length_change("min")
+)
+word_max_slider = make_range_slider(
+    "max", config["word_max"], lambda value: on_word_length_change("max")
+)
+
+small_label(words_panel, tr("variation")).pack(anchor="w", pady=(18, 8))
+
+word_variation_var = tk.StringVar(value=config["word_variation"])
+
+variation_grid = ctk.CTkFrame(words_panel, fg_color="transparent")
+variation_grid.pack(fill="x")
+variation_grid.grid_columnconfigure((0, 1, 2), weight=1, uniform="variation")
+
+variation_chips = {}
+for index, variation in enumerate(WORD_VARIATIONS):
+    variation_chip = chip_button(
+        variation_grid, WORD_VARIATION_CHIPS[variation],
+        lambda v=variation: select_word_variation(v), height=32
+    )
+    variation_chip.configure(font=(MONO, 12, "bold"))
+    variation_chip.grid(
+        row=index // 3, column=index % 3, sticky="ew",
+        padx=(0 if index % 3 == 0 else 6, 0),
+        pady=(0 if index < 3 else 6, 0)
+    )
+    variation_chips[variation] = variation_chip
+
+words_info = ctk.CTkLabel(
+    words_panel, text="", text_color=MUTED, font=font(11), height=18
+)
+words_info.pack(anchor="w", pady=(8, 0))
+
+words_preview = make_preview(words_panel)
 
 
 # ---- Painel do modo TXT ----
@@ -1755,8 +2069,50 @@ def current_pattern():
     return pattern_var.get().strip()
 
 
+def word_settings():
+    lo = int(round(word_min_slider.get()))
+    hi = int(round(word_max_slider.get()))
+    return word_lang_var.get(), lo, hi, word_variation_var.get()
+
+
+def current_word_generator():
+    """(gerador, quantidade, mensagem de erro) para o modo palavras."""
+
+    lang, lo, hi, variation = word_settings()
+
+    try:
+        generator, count = make_word_generator(lang, lo, hi, variation)
+    except OSError:
+        missing = "en" if lang == "both" else lang
+        return None, 0, tr("words_missing", lang=missing)
+
+    if generator is None:
+        return None, 0, tr("words_none")
+
+    return generator, count, None
+
+
+def words_caption():
+
+    _generator, count, error = current_word_generator()
+    if error:
+        return error
+
+    lang, lo, hi, variation = word_settings()
+    return tr(
+        "prog_words",
+        lang=tr(f"wl_{lang}"),
+        lo=lo, hi=hi,
+        var=tr(f"wv_{variation}"),
+        n=fmt_int(count)
+    )
+
+
 def name_factory_from_ui():
-    """Função que gera nomes com as configurações atuais (aleatório ou padrão)."""
+    """Função que gera nomes com as configurações atuais."""
+
+    if selected_source() == "words":
+        return current_word_generator()[0]
 
     if selected_source() == "pattern":
         pattern = current_pattern()
@@ -1805,6 +2161,71 @@ def refresh_preview():
             pattern_preview.configure(text="—")
         else:
             pattern_preview.configure(text=name_factory_from_ui()())
+
+    elif source == "words":
+        generator = name_factory_from_ui()
+        words_preview.configure(text=generator() if generator else "—")
+
+
+def highlight_chips(chip_map, selected):
+
+    for key, chip in chip_map.items():
+        chip.configure(
+            fg_color=RED_SOFT if key == selected else FIELD,
+            hover_color=RED_SOFT if key == selected else FIELD_HOVER,
+            border_color=RED if key == selected else BORDER,
+            text_color=WHITE if key == selected else MUTED
+        )
+
+
+def refresh_words():
+
+    lang, lo, hi, variation = word_settings()
+
+    highlight_chips(word_lang_chips, lang)
+    highlight_chips(variation_chips, variation)
+    word_length_label.configure(text=tr("word_length_value", lo=lo, hi=hi))
+
+    _generator, count, error = current_word_generator()
+
+    if error:
+        words_info.configure(text=error, text_color=RED)
+    else:
+        words_info.configure(
+            text=f"{tr('wv_' + variation)}  ·  {tr('n_possible', n=fmt_int(count))}",
+            text_color=MUTED
+        )
+
+    refresh_preview()
+
+
+def select_word_lang(lang):
+    if running:
+        return
+    word_lang_var.set(lang)
+    refresh_words()
+
+
+def select_word_variation(variation):
+    if running:
+        return
+    word_variation_var.set(variation)
+    refresh_words()
+
+
+def on_word_length_change(changed):
+
+    lo = int(round(word_min_slider.get()))
+    hi = int(round(word_max_slider.get()))
+
+    # Mantém MÍN <= MÁX empurrando o outro controle
+    if lo > hi:
+        if changed == "min":
+            word_max_slider.set(lo)
+        else:
+            word_min_slider.set(hi)
+
+    refresh_words()
 
 
 def refresh_pronounce_state():
@@ -1886,16 +2307,21 @@ def on_source_change():
 
     source = selected_source()
 
-    for panel in (random_panel, pattern_panel, txt_panel):
+    panels = {
+        "random": random_panel,
+        "pattern": pattern_panel,
+        "words": words_panel,
+        "txt": txt_panel,
+    }
+
+    for panel in panels.values():
         panel.pack_forget()
 
-    if source == "txt":
-        txt_panel.pack(fill="x")
-        start_button.configure(text=tr("start_txt"))
-    else:
-        (pattern_panel if source == "pattern" else random_panel).pack(fill="x")
-        start_button.configure(text=tr("start_search"))
-        refresh_preview()
+    panels[source].pack(fill="x")
+    start_button.configure(
+        text=tr("start_txt") if source == "txt" else tr("start_search")
+    )
+    refresh_preview()
 
 
 def set_config_enabled(enabled):
@@ -1907,7 +2333,14 @@ def set_config_enabled(enabled):
     choose_file_button.configure(state=state)
     pattern_entry.configure(state=state)
 
-    for chip in list(chips.values()) + example_chips:
+    word_min_slider.configure(state=state)
+    word_max_slider.configure(state=state)
+
+    all_chips = (
+        list(chips.values()) + example_chips
+        + list(word_lang_chips.values()) + list(variation_chips.values())
+    )
+    for chip in all_chips:
         chip.configure(state=state)
 
     refresh_pronounce_state()
@@ -2124,7 +2557,7 @@ def open_settings():
     win.resizable(False, False)
     win.transient(app)
 
-    width, height = 500, 590
+    width, height = 500, 630
     app.update_idletasks()
     x = app.winfo_rootx() + max((app.winfo_width() - width) // 2, 0)
     y = app.winfo_rooty() + max((app.winfo_height() - height) // 2, 0)
@@ -2214,6 +2647,24 @@ def open_settings():
         font=font(12, "bold")
     ).pack(anchor="w", pady=(22, 0))
 
+    notify_var = tk.BooleanVar(value=config["notify"])
+
+    ctk.CTkSwitch(
+        body,
+        text=tr("notify"),
+        variable=notify_var,
+        onvalue=True,
+        offvalue=False,
+        switch_width=38,
+        switch_height=20,
+        progress_color=RED,
+        button_color=WHITE,
+        button_hover_color=WHITE,
+        fg_color=FIELD_HOVER,
+        text_color=WHITE,
+        font=font(12, "bold")
+    ).pack(anchor="w", pady=(12, 0))
+
     # Discord
     small_label(body, tr("discord")).pack(anchor="w", pady=(24, 8))
 
@@ -2301,6 +2752,7 @@ def open_settings():
         config["language"] = new_language
         config["delay"] = round(delay_slider.get() * 2) / 2
         config["sound"] = bool(sound_var.get())
+        config["notify"] = bool(notify_var.get())
         config["webhook_url"] = url
         save_ui_config()
 
@@ -2351,6 +2803,8 @@ def save_ui_config():
     config["charset"] = charset_var.get()
     config["pronounceable"] = bool(pronounce_var.get())
     config["pattern"] = current_pattern()[:MAX_LENGTH]
+    config["word_lang"], config["word_min"], config["word_max"], \
+        config["word_variation"] = word_settings()
     save_config()
 
 
@@ -2394,6 +2848,10 @@ def start_search():
         set_footer(tr("fix_pattern"), AMBER)
         return
 
+    if source == "words" and current_word_generator()[0] is None:
+        set_footer(tr("fix_words"), AMBER)
+        return
+
     if source == "txt":
         name_factory = None
         usernames_to_check = list(txt_usernames)
@@ -2401,7 +2859,10 @@ def start_search():
     else:
         name_factory = name_factory_from_ui()
         usernames_to_check = None
-        run_caption = pattern_caption() if source == "pattern" else random_caption()
+        run_caption = {
+            "pattern": pattern_caption,
+            "words": words_caption,
+        }.get(source, random_caption)()
 
     run_source = source
     run_txt_total = len(usernames_to_check) if usernames_to_check else 0
@@ -2522,6 +2983,11 @@ def update_dashboard():
 
                 session_found += 1
                 notify_discord(username)
+
+                if config["notify"]:
+                    show_windows_notification(
+                        tr("toast_title"), tr("toast_body", u=username)
+                    )
 
                 if username not in validos_set:
 
@@ -2666,7 +3132,10 @@ def update_dashboard():
             )
         else:
             progress_caption.configure(
-                text=pattern_caption() if source == "pattern" else random_caption()
+                text={
+                    "pattern": pattern_caption,
+                    "words": words_caption,
+                }.get(source, random_caption)()
             )
             progress_count.configure(text=tr("ready_tag"))
 
@@ -2700,6 +3169,7 @@ on_length_change(config["length"])
 on_source_change()
 refresh_chips()
 on_pattern_change()
+refresh_words()
 
 app.after(200, update_dashboard)
 
