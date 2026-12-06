@@ -6,7 +6,7 @@
 
 <p align="center">
   Find available Roblox usernames — random, by pattern, from real words or from your own list.<br>
-  <b>by 45s</b> · Roblox: <a href="https://www.roblox.com/search/users?keyword=desnorte">@desnorte</a>
+  <b>by 45s</b> · Roblox: <a href="https://www.roblox.com/users/10941553896/profile">@desnorte</a>
 </p>
 
 <p align="center">

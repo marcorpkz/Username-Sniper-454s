@@ -6,7 +6,7 @@
 
 <p align="center">
   Guia completo para achar usernames livres no Roblox.<br>
-  <b>by 45s</b> · Roblox: <a href="https://www.roblox.com/search/users?keyword=desnorte">@desnorte</a>
+  <b>by 45s</b> · Roblox: <a href="https://www.roblox.com/users/10941553896/profile">@desnorte</a>
 </p>
 
 ---
@@ -276,5 +276,5 @@ Quando o botão **⬆ DISPONÍVEL** aparecer, clique nele, baixe o `.exe` novo e
 
 <p align="center">
   Achou um bug ou tem uma ideia? Abra uma <a href="https://github.com/marcorpkz/Username-Sniper-454s/issues">issue</a>.<br>
-  <i>Roblox Sniper 45s — feito por 45s · @desnorte</i>
+  <i>Roblox Sniper 45s — feito por 45s · <a href="https://www.roblox.com/users/10941553896/profile">@desnorte</a></i>
 </p>
