@@ -26,3 +26,6 @@ Thumbs.db
 
 # Logs
 *.log
+# Configurações locais (contém o webhook do Discord)
+config.json
+config.json.tmp
