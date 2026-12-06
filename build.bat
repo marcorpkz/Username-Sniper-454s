@@ -1,8 +1,8 @@
 @echo off
-REM Gera "dist\Username Sniper.exe" (precisa do PyInstaller: pip install pyinstaller)
+REM Gera "dist\Roblox Sniper 45s.exe" (precisa do PyInstaller: pip install pyinstaller)
 cd /d "%~dp0"
 python -m PyInstaller --noconfirm --clean --onefile --windowed ^
-  --name "Username Sniper" ^
+  --name "Roblox Sniper 45s" ^
   --icon "assets\icon.ico" ^
   --add-data "words;words" ^
   --add-data "assets;assets" ^

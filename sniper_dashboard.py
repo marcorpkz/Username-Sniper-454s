@@ -55,7 +55,7 @@ def font(size, weight="normal"):
 
 # ================= APP =================
 
-APP_NAME = "Username Sniper"
+APP_NAME = "Roblox Sniper 45s"
 APP_VERSION = "1.0.0"
 APP_ID = "45s.UsernameSniper"
 
@@ -330,7 +330,7 @@ def make_word_generator(lang, low, high, variation):
 # ================= NOTIFICAÇÃO DO WINDOWS =================
 
 # Usa o PowerShell para mostrar a notificação (toast) sem dependências extras.
-# Se o registro abaixo funcionar, a notificação aparece como "Username Sniper";
+# Se o registro abaixo funcionar, a notificação aparece como "Roblox Sniper 45s";
 # senão, aparece como "Windows PowerShell".
 POWERSHELL_APP_ID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
 toast_app_id = POWERSHELL_APP_ID
@@ -419,7 +419,7 @@ def check_for_update():
             f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
             headers={
                 "Accept": "application/vnd.github+json",
-                "User-Agent": "UsernameSniper",
+                "User-Agent": "RobloxSniper45s",
             },
             timeout=8
         )
@@ -448,7 +448,7 @@ STRINGS = {
         "dashboard": "Dashboard",
         "subtitle": "Real-time overview of your username hunt",
         "brand_sub": "BY 45s   •   @desnorte",
-        "credits": "USERNAME SNIPER v{v}   •   DESIGNED BY 45s   •   ROBLOX: @desnorte",
+        "credits": "ROBLOX SNIPER 45s v{v}   •   DESIGNED BY 45s   •   ROBLOX: @desnorte",
         "update_available": "⬆   v{v} AVAILABLE",
         "check_updates": "Check for a new version when the app opens",
         "settings": "⚙   SETTINGS",
@@ -642,7 +642,7 @@ STRINGS = {
         "dashboard": "Painel",
         "subtitle": "Visão geral em tempo real da sua caça de usernames",
         "brand_sub": "BY 45s   •   @desnorte",
-        "credits": "USERNAME SNIPER v{v}   •   FEITO POR 45s   •   ROBLOX: @desnorte",
+        "credits": "ROBLOX SNIPER 45s v{v}   •   FEITO POR 45s   •   ROBLOX: @desnorte",
         "update_available": "⬆   v{v} DISPONÍVEL",
         "check_updates": "Procurar nova versão ao abrir o app",
         "settings": "⚙   CONFIGURAÇÕES",
@@ -1097,12 +1097,12 @@ def send_webhook(url, title, description, event_kind):
     """Roda numa thread; o resultado volta pela fila de eventos."""
 
     payload = {
-        "username": "Username Sniper",
+        "username": APP_NAME,
         "embeds": [{
             "title": title,
             "description": description,
             "color": 0xF01830,
-            "footer": {"text": "Username Sniper  •  by 45s  •  @desnorte"},
+            "footer": {"text": f"{APP_NAME}  •  @desnorte"},
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }],
     }
@@ -1148,7 +1148,7 @@ if sys.platform == "win32":
         pass
 
 app = ctk.CTk(fg_color=BG)
-app.title(f"{APP_NAME} v{APP_VERSION}  |  by 45s  •  @desnorte")
+app.title(f"{APP_NAME} v{APP_VERSION}  •  by 45s  •  @desnorte")
 
 if os.path.exists(ICON_ICO):
     try:
@@ -1265,7 +1265,7 @@ brand_text.pack(side="left", padx=(14, 0))
 
 ctk.CTkLabel(
     brand_text,
-    text="Username Sniper",
+    text=APP_NAME,
     text_color=WHITE,
     font=font(19, "bold"),
     height=26

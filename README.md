@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/logo.png" width="120" alt="Username Sniper logo">
+  <img src="assets/logo.png" width="120" alt="Roblox Sniper 45s logo">
 </p>
 
-<h1 align="center">Username Sniper</h1>
+<h1 align="center">Roblox Sniper 45s</h1>
 
 <p align="center">
   Find available Roblox usernames — random, by pattern, from real words or from your own list.<br>
@@ -12,10 +12,12 @@
 <p align="center">
   <a href="https://github.com/marcorpkz/Username-Sniper-454s/releases/latest"><b>⬇ Download for Windows</b></a>
   &nbsp;·&nbsp;
+  <a href="TUTORIAL.md">📖 Tutorial (PT-BR)</a>
+  &nbsp;·&nbsp;
   <a href="#português">🇧🇷 Português</a>
 </p>
 
-![Username Sniper dashboard](docs/screenshot-dashboard.png)
+![Roblox Sniper 45s dashboard](docs/screenshot-dashboard.png)
 <sub>Example session — the names shown are sample data.</sub>
 
 ## Features
@@ -33,8 +35,10 @@
 
 ## Download
 
-1. Go to [Releases](https://github.com/marcorpkz/Username-Sniper-454s/releases/latest) and download `Username Sniper.exe`.
+1. Go to [Releases](https://github.com/marcorpkz/Username-Sniper-454s/releases/latest) and download `Roblox Sniper 45s.exe`.
 2. Run it. No installation needed.
+
+Step-by-step guide (in Portuguese): **[TUTORIAL.md](TUTORIAL.md)**.
 
 > Windows Defender or SmartScreen may warn about the `.exe` because it is not code-signed — this is common for apps built with PyInstaller. The full source code is in this repository, so you can also run it with Python (below).
 
@@ -72,7 +76,7 @@ Python · [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter) · Req
 
 ## Português
 
-**Username Sniper** procura usernames disponíveis no Roblox — aleatórios, por padrão, a partir de palavras reais ou da sua própria lista.
+**Roblox Sniper 45s** procura usernames disponíveis no Roblox — aleatórios, por padrão, a partir de palavras reais ou da sua própria lista.
 
 ### Recursos
 
@@ -87,8 +91,10 @@ Python · [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter) · Req
 
 ### Como baixar
 
-1. Entre em [Releases](https://github.com/marcorpkz/Username-Sniper-454s/releases/latest) e baixe o `Username Sniper.exe`.
+1. Entre em [Releases](https://github.com/marcorpkz/Username-Sniper-454s/releases/latest) e baixe o `Roblox Sniper 45s.exe`.
 2. Abra o arquivo. Não precisa instalar nada.
+
+📖 **Passo a passo completo de cada modo: [TUTORIAL.md](TUTORIAL.md)**
 
 > O Windows Defender ou o SmartScreen podem avisar sobre o `.exe` porque ele não tem assinatura digital — isso é comum em apps feitos com PyInstaller. O código completo está neste repositório, e você também pode rodar com Python (veja "Run from source" acima).
 
@@ -98,4 +104,4 @@ O app só **consulta** se um nome está livre usando o endpoint público de vali
 
 ---
 
-<p align="center"><i>Username Sniper — find your next Roblox username.</i></p>
+<p align="center"><i>Roblox Sniper 45s — find your next Roblox username.</i></p>
