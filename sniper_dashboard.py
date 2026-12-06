@@ -9,6 +9,8 @@ import string
 import locale
 import threading
 import subprocess
+import shutil
+import webbrowser
 import base64
 from xml.sax.saxutils import escape as xml_escape
 from datetime import datetime, timezone
@@ -51,6 +53,16 @@ def font(size, weight="normal"):
     return (FONT, size, weight)
 
 
+# ================= APP =================
+
+APP_NAME = "Username Sniper"
+APP_VERSION = "1.0.0"
+APP_ID = "45s.UsernameSniper"
+
+# Repositório usado para procurar novas versões (Releases do GitHub)
+GITHUB_REPO = "marcorpkz/Username-Sniper-454s"
+
+
 # ================= ARQUIVOS =================
 
 if getattr(sys, "frozen", False):
@@ -64,6 +76,8 @@ CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
 # Arquivos que vão junto com o app (no .exe ficam em sys._MEIPASS)
 RESOURCE_DIR = getattr(sys, "_MEIPASS", BASE_DIR)
 WORDS_DIR = os.path.join(RESOURCE_DIR, "words")
+ICON_ICO = os.path.join(RESOURCE_DIR, "assets", "icon.ico")
+ICON_PNG = os.path.join(RESOURCE_DIR, "assets", "icon.png")
 
 
 # ================= REGRAS E GERADORES =================
@@ -315,8 +329,44 @@ def make_word_generator(lang, low, high, variation):
 
 # ================= NOTIFICAÇÃO DO WINDOWS =================
 
-# Usa o PowerShell para mostrar a notificação (toast) sem dependências extras
-TOAST_APP_ID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
+# Usa o PowerShell para mostrar a notificação (toast) sem dependências extras.
+# Se o registro abaixo funcionar, a notificação aparece como "Username Sniper";
+# senão, aparece como "Windows PowerShell".
+POWERSHELL_APP_ID = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe"
+toast_app_id = POWERSHELL_APP_ID
+
+
+def register_notification_app():
+    """Registra nome e ícone do app para as notificações (só no usuário atual)."""
+
+    global toast_app_id
+
+    if sys.platform != "win32":
+        return
+
+    try:
+        import winreg
+
+        icon_path = ""
+        if os.path.exists(ICON_PNG):
+            # Copia o ícone para um lugar fixo (no .exe, ICON_PNG fica numa pasta temporária)
+            local_dir = os.path.join(
+                os.environ.get("LOCALAPPDATA", BASE_DIR), "UsernameSniper"
+            )
+            os.makedirs(local_dir, exist_ok=True)
+            icon_path = os.path.join(local_dir, "icon.png")
+            shutil.copyfile(ICON_PNG, icon_path)
+
+        key_path = rf"Software\Classes\AppUserModelId\{APP_ID}"
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, APP_NAME)
+            if icon_path:
+                winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, icon_path)
+
+        toast_app_id = APP_ID
+
+    except (OSError, ImportError):
+        toast_app_id = POWERSHELL_APP_ID
 
 
 def show_windows_notification(title, message):
@@ -339,7 +389,7 @@ def show_windows_notification(title, message):
         f"$xml.LoadXml(\"{toast_xml}\")\n"
         "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)\n"
         "[Windows.UI.Notifications.ToastNotificationManager]::"
-        f"CreateToastNotifier('{TOAST_APP_ID}').Show($toast)\n"
+        f"CreateToastNotifier('{toast_app_id}').Show($toast)\n"
     )
 
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
@@ -355,6 +405,42 @@ def show_windows_notification(title, message):
         pass
 
 
+# ================= ATUALIZAÇÕES =================
+
+def version_tuple(text):
+    return tuple(int(part) for part in re.findall(r"\d+", text)[:3])
+
+
+def check_for_update():
+    """Roda numa thread: avisa pela fila de eventos se houver versão nova no GitHub."""
+
+    try:
+        response = requests.get(
+            f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "UsernameSniper",
+            },
+            timeout=8
+        )
+        if response.status_code != 200:
+            return
+
+        data = response.json()
+        tag = str(data.get("tag_name") or "")
+        url = str(data.get("html_url") or "")
+
+        if (
+            version_tuple(tag)
+            and version_tuple(tag) > version_tuple(APP_VERSION)
+            and url.startswith("https://github.com/")
+        ):
+            events.put(("update", tag.lstrip("vV"), url))
+
+    except (requests.RequestException, ValueError, AttributeError):
+        pass
+
+
 # ================= TEXTOS (EN / PT) =================
 
 STRINGS = {
@@ -362,7 +448,9 @@ STRINGS = {
         "dashboard": "Dashboard",
         "subtitle": "Real-time overview of your username hunt",
         "brand_sub": "BY 45s   •   @desnorte",
-        "credits": "USERNAME SNIPER   •   DESIGNED BY 45s   •   ROBLOX: @desnorte",
+        "credits": "USERNAME SNIPER v{v}   •   DESIGNED BY 45s   •   ROBLOX: @desnorte",
+        "update_available": "⬆   v{v} AVAILABLE",
+        "check_updates": "Check for a new version when the app opens",
         "settings": "⚙   SETTINGS",
 
         "source": "SOURCE",
@@ -554,7 +642,9 @@ STRINGS = {
         "dashboard": "Painel",
         "subtitle": "Visão geral em tempo real da sua caça de usernames",
         "brand_sub": "BY 45s   •   @desnorte",
-        "credits": "USERNAME SNIPER   •   FEITO POR 45s   •   ROBLOX: @desnorte",
+        "credits": "USERNAME SNIPER v{v}   •   FEITO POR 45s   •   ROBLOX: @desnorte",
+        "update_available": "⬆   v{v} DISPONÍVEL",
+        "check_updates": "Procurar nova versão ao abrir o app",
         "settings": "⚙   CONFIGURAÇÕES",
 
         "source": "ORIGEM",
@@ -768,6 +858,7 @@ DEFAULT_CONFIG = {
     "pronounceable": False,
     "pattern": "CVCV",
     "notify": True,
+    "check_updates": True,
     "word_lang": "both",
     "word_min": 4,
     "word_max": 8,
@@ -1048,8 +1139,22 @@ def notify_discord(username):
 
 # ================= JANELA =================
 
+if sys.platform == "win32":
+    try:
+        import ctypes
+        # Agrupa a janela com o ícone próprio na barra de tarefas
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    except (AttributeError, OSError):
+        pass
+
 app = ctk.CTk(fg_color=BG)
-app.title("Username Sniper | by 45s  •  @desnorte")
+app.title(f"{APP_NAME} v{APP_VERSION}  |  by 45s  •  @desnorte")
+
+if os.path.exists(ICON_ICO):
+    try:
+        app.iconbitmap(ICON_ICO)
+    except tk.TclError:
+        pass
 app.geometry("1440x880")
 app.minsize(1220, 780)
 
@@ -1132,15 +1237,28 @@ SIDE_PAD = 26
 brand = ctk.CTkFrame(sidebar, fg_color="transparent")
 brand.pack(fill="x", padx=SIDE_PAD, pady=(26, 0))
 
-logo_box = ctk.CTkFrame(
-    brand, width=48, height=48, fg_color=RED, corner_radius=12
-)
-logo_box.pack(side="left")
-logo_box.pack_propagate(False)
+LOGO_PNG = os.path.join(RESOURCE_DIR, "assets", "logo.png")
 
-ctk.CTkLabel(
-    logo_box, text="45s", text_color=WHITE, font=font(15, "bold")
-).pack(expand=True)
+try:
+    from PIL import Image as PILImage
+
+    logo_image = ctk.CTkImage(
+        light_image=PILImage.open(LOGO_PNG), dark_image=PILImage.open(LOGO_PNG),
+        size=(50, 50)
+    )
+    ctk.CTkLabel(brand, text="", image=logo_image).pack(side="left")
+
+except (ImportError, OSError):
+    # Sem o Pillow ou sem o arquivo: usa o quadrado vermelho simples
+    logo_box = ctk.CTkFrame(
+        brand, width=48, height=48, fg_color=RED, corner_radius=12
+    )
+    logo_box.pack(side="left")
+    logo_box.pack_propagate(False)
+
+    ctk.CTkLabel(
+        logo_box, text="45s", text_color=WHITE, font=font(15, "bold")
+    ).pack(expand=True)
 
 brand_text = ctk.CTkFrame(brand, fg_color="transparent")
 brand_text.pack(side="left", padx=(14, 0))
@@ -1673,6 +1791,21 @@ ctk.CTkLabel(
     height=18
 ).grid(row=1, column=0, sticky="w")
 
+update_button = ctk.CTkButton(
+    header,
+    text="",
+    width=10,
+    height=40,
+    corner_radius=20,
+    fg_color=GREEN_SOFT,
+    hover_color="#164031",
+    border_width=1,
+    border_color=GREEN,
+    text_color=GREEN,
+    font=font(12, "bold")
+)
+update_url = None
+
 ctk.CTkButton(
     header,
     text=tr("settings"),
@@ -1686,7 +1819,7 @@ ctk.CTkButton(
     text_color=WHITE,
     font=font(12, "bold"),
     command=lambda: open_settings()
-).grid(row=0, column=1, rowspan=2, sticky="e", padx=(0, 10))
+).grid(row=0, column=2, rowspan=2, sticky="e", padx=(0, 10))
 
 status_pill = ctk.CTkFrame(
     header,
@@ -1695,7 +1828,7 @@ status_pill = ctk.CTkFrame(
     border_width=1,
     border_color=BORDER
 )
-status_pill.grid(row=0, column=2, rowspan=2, sticky="e")
+status_pill.grid(row=0, column=3, rowspan=2, sticky="e")
 
 status_dot = ctk.CTkLabel(
     status_pill, text="●", text_color=DIM, font=font(15), width=12, height=22
@@ -2040,7 +2173,7 @@ footer_status.pack(side="left")
 
 ctk.CTkLabel(
     footer,
-    text=tr("credits"),
+    text=tr("credits", v=APP_VERSION),
     text_color=DIM,
     font=font(10, "bold"),
     height=18
@@ -2557,7 +2690,7 @@ def open_settings():
     win.resizable(False, False)
     win.transient(app)
 
-    width, height = 500, 630
+    width, height = 500, 670
     app.update_idletasks()
     x = app.winfo_rootx() + max((app.winfo_width() - width) // 2, 0)
     y = app.winfo_rooty() + max((app.winfo_height() - height) // 2, 0)
@@ -2665,6 +2798,24 @@ def open_settings():
         font=font(12, "bold")
     ).pack(anchor="w", pady=(12, 0))
 
+    updates_var = tk.BooleanVar(value=config["check_updates"])
+
+    ctk.CTkSwitch(
+        body,
+        text=tr("check_updates"),
+        variable=updates_var,
+        onvalue=True,
+        offvalue=False,
+        switch_width=38,
+        switch_height=20,
+        progress_color=RED,
+        button_color=WHITE,
+        button_hover_color=WHITE,
+        fg_color=FIELD_HOVER,
+        text_color=WHITE,
+        font=font(12, "bold")
+    ).pack(anchor="w", pady=(12, 0))
+
     # Discord
     small_label(body, tr("discord")).pack(anchor="w", pady=(24, 8))
 
@@ -2753,6 +2904,7 @@ def open_settings():
         config["delay"] = round(delay_slider.get() * 2) / 2
         config["sound"] = bool(sound_var.get())
         config["notify"] = bool(notify_var.get())
+        config["check_updates"] = bool(updates_var.get())
         config["webhook_url"] = url
         save_ui_config()
 
@@ -3047,6 +3199,10 @@ def update_dashboard():
                         text=tr("test_fail", e=event[2]), text_color=RED
                     )
 
+        elif kind == "update":
+
+            show_update(event[1], event[2])
+
         elif kind == "worker_error":
 
             set_footer(tr("worker_error", e=event[1]), RED)
@@ -3151,6 +3307,18 @@ def update_dashboard():
     app.after(200, update_dashboard)
 
 
+def show_update(version, url):
+
+    global update_url
+
+    update_url = url
+    update_button.configure(
+        text=tr("update_available", v=version),
+        command=lambda: webbrowser.open(update_url)
+    )
+    update_button.grid(row=0, column=1, rowspan=2, sticky="e", padx=(0, 10))
+
+
 # ================= FECHAR =================
 
 def close_app():
@@ -3170,6 +3338,11 @@ on_source_change()
 refresh_chips()
 on_pattern_change()
 refresh_words()
+
+register_notification_app()
+
+if config["check_updates"]:
+    threading.Thread(target=check_for_update, daemon=True).start()
 
 app.after(200, update_dashboard)
 
